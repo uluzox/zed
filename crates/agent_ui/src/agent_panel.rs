@@ -2184,7 +2184,7 @@ impl AgentPanel {
         self.pending_terminal_spawn = Some(terminal_id);
         let terminal_working_directory = working_directory.clone();
         let init_command = Self::terminal_init_command(run_init_command, cx);
-        let terminal_task = self.create_terminal_shell(working_directory, cx);
+        let terminal_task = self.create_terminal_shell(terminal_id, working_directory, cx);
         let workspace = self.workspace.clone();
         let workspace_id = self.workspace_id;
         let project = self.project.downgrade();
@@ -2237,6 +2237,7 @@ impl AgentPanel {
 
     fn create_terminal_shell(
         &mut self,
+        terminal_id: TerminalId,
         working_directory: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) -> Task<Result<Entity<terminal::Terminal>>> {
@@ -2251,8 +2252,13 @@ impl AgentPanel {
             });
         }
 
+        // The id is kept across restarts, so a program in the shell can tell which thread it runs in.
+        let env = collections::HashMap::from_iter([(
+            "ZED_AGENT_TERMINAL_ID".to_string(),
+            terminal_id.to_key_string(),
+        )]);
         self.project.update(cx, |project, cx| {
-            project.create_terminal_shell(working_directory, cx)
+            project.create_terminal_shell_with_env(working_directory, env, cx)
         })
     }
 
