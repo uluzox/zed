@@ -38,6 +38,7 @@ pub struct ThreadItem {
     id: ElementId,
     icon: IconName,
     icon_char: Option<SharedString>,
+    icon_pulsating: bool,
     icon_color: Option<Color>,
     icon_visible: bool,
     custom_icon_from_external_svg: Option<SharedString>,
@@ -72,6 +73,7 @@ impl ThreadItem {
             id: id.into(),
             icon: IconName::ZedAgent,
             icon_char: None,
+            icon_pulsating: false,
             icon_color: None,
             icon_visible: true,
             custom_icon_from_external_svg: None,
@@ -115,6 +117,12 @@ impl ThreadItem {
     /// [`Self::icon`] and [`Self::custom_icon_from_external_svg`].
     pub fn icon_char(mut self, icon_char: impl Into<SharedString>) -> Self {
         self.icon_char = Some(icon_char.into());
+        self
+    }
+
+    /// Fades the icon in and out, e.g. to show that the thread waits for the user.
+    pub fn icon_pulsating(mut self, pulsating: bool) -> Self {
+        self.icon_pulsating = pulsating;
         self
     }
 
@@ -288,10 +296,22 @@ impl RenderOnce for ThreadItem {
         };
         let icon_color = self.icon_color.unwrap_or(Color::Muted);
         let agent_icon = if let Some(icon_char) = self.icon_char {
-            Label::new(icon_char)
+            let label = Label::new(icon_char)
                 .size(LabelSize::Small)
-                .color(icon_color)
-                .into_any_element()
+                .color(icon_color);
+            if self.icon_pulsating {
+                label
+                    .with_animation(
+                        "pulsating-icon",
+                        Animation::new(Duration::from_secs(2))
+                            .repeat()
+                            .with_easing(pulsating_between(0.3, 1.0)),
+                        |label, delta| label.alpha(delta),
+                    )
+                    .into_any_element()
+            } else {
+                label.into_any_element()
+            }
         } else if let Some(custom_svg) = self.custom_icon_from_external_svg {
             Icon::from_external_svg(custom_svg)
                 .color(icon_color)

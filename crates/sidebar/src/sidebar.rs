@@ -6862,10 +6862,21 @@ impl Sidebar {
                 None => (None, display_title, terminal.highlight_positions.clone()),
             };
 
+        // A program can show its state with the title's leading emoji, as the Claude Code title
+        // hook does: 🔨 working gets the spinner of running agent threads, ✋ waiting pulses.
+        let status = if icon_char.as_deref() == Some("🔨") {
+            AgentThreadStatus::Running
+        } else {
+            AgentThreadStatus::default()
+        };
+        let icon_pulsating = icon_char.as_deref() == Some("✋");
+
         let terminal_item = ThreadItem::new(id, title)
             .base_bg(sidebar_bg)
             .icon(IconName::Terminal)
             .when_some(icon_char, |this, icon_char| this.icon_char(icon_char))
+            .status(status)
+            .icon_pulsating(icon_pulsating)
             .worktrees(worktrees)
             .timestamp(timestamp)
             .notified(terminal.has_notification)
