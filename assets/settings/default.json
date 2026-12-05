@@ -2343,6 +2343,13 @@
     "show_count_badge": false,
     // Whether to invoke the OS-specific alert sound when the terminal bell (BEL character) is printed.
     "bell": "off",
+    // What to show as the title of a terminal tab.
+    // 1. The working directory and the running process with its arguments (default):
+    //    "tab_title": "process"
+    // 2. The title the running program sets through an escape sequence (OSC 0 or OSC 2),
+    //    falling back to the process while no title is set:
+    //    "tab_title": "terminal_title"
+    "tab_title": "process",
   },
   "code_actions_on_format": {},
   // Settings related to running tasks.
