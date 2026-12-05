@@ -5608,15 +5608,16 @@ List of `integer` column numbers
 
 These settings belong inside the `terminal` object.
 
-| Setting                    | Default | Description                                                                                                                          |
-| -------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `flexible`                 | `true`  | Use flexible, proportional width when docked to the left or right.                                                                   |
-| `default_width`            | `640`   | Default width in pixels when docked to the left or right with fixed sizing.                                                          |
-| `default_height`           | `320`   | Default height in pixels when docked to the bottom.                                                                                  |
-| `font_weight`              | `400`   | Font weight in CSS units, from `100` to `900`.                                                                                       |
-| `max_scroll_history_lines` | `10000` | Scrollback line limit for non-task terminals, capped at `100000`; `0` disables scrollback. Changes apply to newly created terminals. |
-| `show_count_badge`         | `false` | Show the number of open terminals on the panel icon.                                                                                 |
-| `bell`                     | `"off"` | Use `"system"` to play the OS alert sound for the terminal bell, or `"off"` for silence.                                             |
+| Setting                    | Default     | Description                                                                                                                          |
+| -------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `flexible`                 | `true`      | Use flexible, proportional width when docked to the left or right.                                                                   |
+| `default_width`            | `640`       | Default width in pixels when docked to the left or right with fixed sizing.                                                          |
+| `default_height`           | `320`       | Default height in pixels when docked to the bottom.                                                                                  |
+| `font_weight`              | `400`       | Font weight in CSS units, from `100` to `900`.                                                                                       |
+| `max_scroll_history_lines` | `10000`     | Scrollback line limit for non-task terminals, capped at `100000`; `0` disables scrollback. Changes apply to newly created terminals. |
+| `show_count_badge`         | `false`     | Show the number of open terminals on the panel icon.                                                                                 |
+| `bell`                     | `"off"`     | Use `"system"` to play the OS alert sound for the terminal bell, or `"off"` for silence.                                             |
+| `tab_title`                | `"process"` | Use `"terminal_title"` to show the title the running program sets (OSC 0 or OSC 2) in the tab, falling back to the process.          |
 
 ### Terminal: Dock
 

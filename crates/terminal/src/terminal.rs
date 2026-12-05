@@ -3068,11 +3068,10 @@ impl Terminal {
     }
 
     pub fn title(&self, truncate: bool) -> String {
-        const MAX_CHARS: usize = 25;
         match &self.task {
             Some(task_state) => {
                 if truncate {
-                    truncate_and_trailoff(&task_state.spawned_task.label, MAX_CHARS)
+                    truncate_and_trailoff(&task_state.spawned_task.label, MAX_TITLE_CHARS)
                 } else {
                     task_state.spawned_task.full_label.clone()
                 }
@@ -3105,8 +3104,8 @@ impl Terminal {
                             );
                             let (process_file, process_name) = if truncate {
                                 (
-                                    truncate_and_trailoff(&process_file, MAX_CHARS),
-                                    truncate_and_trailoff(&process_name, MAX_CHARS),
+                                    truncate_and_trailoff(&process_file, MAX_TITLE_CHARS),
+                                    truncate_and_trailoff(&process_name, MAX_TITLE_CHARS),
                                 )
                             } else {
                                 (process_file, process_name)
@@ -3116,6 +3115,25 @@ impl Terminal {
                         .unwrap_or_else(|| "Terminal".to_string()),
                     TerminalType::DisplayOnly => "Terminal".to_string(),
                 }),
+        }
+    }
+
+    /// The title for this terminal's tab: [`Self::title`], or with `prefer_terminal_title` the
+    /// title the running program set through an escape sequence (OSC 0 or OSC 2), if it set one.
+    /// Task labels and a configured `title_override` take precedence.
+    pub fn tab_title(&self, truncate: bool, prefer_terminal_title: bool) -> String {
+        let terminal_title = self.breadcrumb_text.trim();
+        if !prefer_terminal_title
+            || terminal_title.is_empty()
+            || self.task.is_some()
+            || self.title_override.is_some()
+        {
+            return self.title(truncate);
+        }
+        if truncate {
+            truncate_and_trailoff(terminal_title, MAX_TITLE_CHARS)
+        } else {
+            terminal_title.to_string()
         }
     }
 
@@ -3490,6 +3508,9 @@ fn spawn_task_subprocess(
         _reader: reader,
     })
 }
+
+/// Maximum length of each part of a truncated terminal title.
+const MAX_TITLE_CHARS: usize = 25;
 
 impl Drop for Terminal {
     fn drop(&mut self) {
@@ -5108,6 +5129,36 @@ mod tests {
         terminal.read_with(cx, |terminal, _| {
             assert_eq!(terminal.get_content().trim(), "ok");
             assert_eq!(terminal.breadcrumb_text, "current");
+        });
+    }
+
+    #[gpui::test]
+    async fn test_tab_title_prefers_terminal_title_when_requested(cx: &mut TestAppContext) {
+        let terminal = display_only_terminal(cx);
+        terminal.read_with(cx, |terminal, _| {
+            assert_eq!(terminal.tab_title(true, true), "Terminal");
+        });
+
+        let title = "🔨 Zed settings in the IntelliJ style";
+        terminal.update(cx, |terminal, cx| {
+            terminal.write_output(format!("\x1b]2;{title}\x07").as_bytes(), cx);
+        });
+        cx.run_until_parked();
+        terminal.read_with(cx, |terminal, _| {
+            assert_eq!(terminal.tab_title(true, false), "Terminal");
+            assert_eq!(terminal.tab_title(false, true), title);
+            assert_eq!(
+                terminal.tab_title(true, true),
+                truncate_and_trailoff(title, MAX_TITLE_CHARS)
+            );
+        });
+
+        terminal.update(cx, |terminal, cx| {
+            terminal.write_output(b"\x1b]2;\x07", cx);
+        });
+        cx.run_until_parked();
+        terminal.read_with(cx, |terminal, _| {
+            assert_eq!(terminal.tab_title(true, true), "Terminal");
         });
     }
 
