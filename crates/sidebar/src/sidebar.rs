@@ -133,6 +133,9 @@ struct SerializedSidebar {
     width_set_by_user: bool,
     #[serde(default)]
     active_view: SerializedSidebarView,
+    /// Terminal thread ids in the order the user dragged them into.
+    #[serde(default)]
+    terminal_order: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -354,6 +357,31 @@ struct ThreadEntry {
     highlight_positions: Vec<usize>,
     worktrees: Vec<ThreadItemWorktreeInfo>,
     diff_stats: DiffStats,
+}
+
+#[derive(Clone)]
+struct DraggedTerminalThread {
+    terminal_id: TerminalId,
+    title: SharedString,
+}
+
+impl Render for DraggedTerminalThread {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        h_flex()
+            .px_2()
+            .py_1()
+            .gap_1()
+            .rounded_sm()
+            .border_1()
+            .border_color(cx.theme().colors().border)
+            .bg(cx.theme().colors().elevated_surface_background)
+            .child(
+                Icon::new(IconName::Terminal)
+                    .size(IconSize::Small)
+                    .color(Color::Muted),
+            )
+            .child(Label::new(self.title.clone()).size(LabelSize::Small))
+    }
 }
 
 #[derive(Clone)]
@@ -951,6 +979,9 @@ pub struct Sidebar {
     /// background data changes. Used to sort the thread switcher popup.
     thread_last_accessed: HashMap<ThreadId, DateTime<Utc>>,
     terminal_last_accessed: HashMap<TerminalId, DateTime<Utc>>,
+    /// Terminal thread ids in the order the user dragged them into. Terminals missing from it
+    /// keep their creation order above the ordered ones, so a new terminal still shows on top.
+    terminal_order: Vec<String>,
     thread_switcher: Option<Entity<ThreadSwitcher>>,
     _thread_switcher_subscriptions: Vec<gpui::Subscription>,
     pending_thread_activation: Option<agent_ui::ThreadId>,
@@ -1107,6 +1138,7 @@ impl Sidebar {
 
             thread_last_accessed: HashMap::new(),
             terminal_last_accessed: HashMap::new(),
+            terminal_order: Vec::new(),
             thread_switcher: None,
             _thread_switcher_subscriptions: Vec::new(),
             pending_thread_activation: None,
@@ -1581,6 +1613,12 @@ impl Sidebar {
             .map(|ws| ws.read(cx).project().read(cx).agent_server_store().clone());
 
         let query = self.filter_editor.read(cx).text(cx);
+        let terminal_order = self
+            .terminal_order
+            .iter()
+            .enumerate()
+            .map(|(position, terminal_id)| (terminal_id.clone(), position))
+            .collect::<HashMap<_, _>>();
 
         let previous = mem::take(&mut self.contents);
 
@@ -2126,6 +2164,7 @@ impl Sidebar {
                     &mut entries,
                     matched_terminals,
                     matched_threads,
+                    &terminal_order,
                     &mut current_session_ids,
                     &mut current_thread_ids,
                 );
@@ -2176,6 +2215,7 @@ impl Sidebar {
                     &mut entries,
                     terminals,
                     threads,
+                    &terminal_order,
                     &mut current_session_ids,
                     &mut current_thread_ids,
                 );
@@ -6045,6 +6085,7 @@ impl Sidebar {
         entries: &mut Vec<ListEntry>,
         terminals: Vec<TerminalEntry>,
         threads: Vec<Arc<ThreadEntry>>,
+        terminal_order: &HashMap<String, usize>,
         current_session_ids: &mut HashSet<acp::SessionId>,
         current_thread_ids: &mut HashSet<agent_ui::ThreadId>,
     ) {
@@ -6059,11 +6100,39 @@ impl Sidebar {
             }
         }
 
-        let row_entries = terminals
+        let mut row_entries = terminals
             .into_iter()
             .map(ListEntry::Terminal)
             .chain(threads.into_iter().map(ListEntry::Thread))
-            .sorted_by_key(|right| std::cmp::Reverse(display_time(right)));
+            .sorted_by_key(|right| std::cmp::Reverse(display_time(right)))
+            .collect::<Vec<_>>();
+
+        // Terminals the user ordered by dragging take the slots terminals hold in time order,
+        // so agent threads keep their place between them.
+        if !terminal_order.is_empty() {
+            let mut terminals = Vec::new();
+            let layout = row_entries
+                .into_iter()
+                .map(|entry| match entry {
+                    ListEntry::Terminal(_) => {
+                        terminals.push(entry);
+                        None
+                    }
+                    other => Some(other),
+                })
+                .collect::<Vec<_>>();
+            terminals.sort_by_key(|entry| match entry {
+                ListEntry::Terminal(terminal) => terminal_order
+                    .get(&terminal.metadata.terminal_id.to_string())
+                    .map_or((0, 0), |&position| (1, position)),
+                _ => (0, 0),
+            });
+            let mut terminals = terminals.into_iter();
+            row_entries = layout
+                .into_iter()
+                .filter_map(|entry| entry.or_else(|| terminals.next()))
+                .collect();
+        }
 
         for entry in row_entries {
             if let ListEntry::Thread(thread) = &entry {
@@ -6933,8 +7002,25 @@ impl Sidebar {
                 }
             }));
 
-        let context_menu_id = SharedString::from(format!("terminal-context-menu-{ix}"));
         let terminal_id = terminal.metadata.terminal_id;
+        let dragged = DraggedTerminalThread {
+            terminal_id,
+            title: terminal.metadata.display_title(),
+        };
+        let terminal_item = div()
+            .id(("terminal-drag", ix))
+            .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+            .drag_over::<DraggedTerminalThread>(|style, _, _, cx| {
+                style.bg(cx.theme().colors().drop_target_background)
+            })
+            .on_drop(
+                cx.listener(move |this, dragged: &DraggedTerminalThread, _window, cx| {
+                    this.move_terminal(dragged.terminal_id, terminal_id, cx);
+                }),
+            )
+            .child(terminal_item);
+
+        let context_menu_id = SharedString::from(format!("terminal-context-menu-{ix}"));
         let rename_title = terminal.metadata.editable_title();
         let sidebar = cx.weak_entity();
 
@@ -6960,6 +7046,51 @@ impl Sidebar {
                 })
             })
             .into_any_element()
+    }
+
+    /// Puts the dragged terminal where `target` is: above it when dragged upwards, below it when
+    /// dragged downwards.
+    fn move_terminal(&mut self, dragged: TerminalId, target: TerminalId, cx: &mut Context<Self>) {
+        if dragged == target {
+            return;
+        }
+        let mut shown = self
+            .contents
+            .entries
+            .iter()
+            .filter_map(|entry| match entry {
+                ListEntry::Terminal(terminal) => Some(terminal.metadata.terminal_id.to_string()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let dragged = dragged.to_string();
+        let target = target.to_string();
+        let (Some(from), Some(to)) = (
+            shown.iter().position(|id| *id == dragged),
+            shown.iter().position(|id| *id == target),
+        ) else {
+            return;
+        };
+        shown.remove(from);
+        shown.insert(to, dragged);
+
+        // Terminals hidden by a collapsed group or the filter keep their order behind the shown
+        // ones; closed terminals drop out.
+        let store = TerminalThreadMetadataStore::global(cx).read(cx);
+        let known = store
+            .entries()
+            .map(|metadata| metadata.terminal_id.to_string())
+            .collect::<HashSet<_>>();
+        let hidden = self
+            .terminal_order
+            .iter()
+            .filter(|id| known.contains(*id) && !shown.contains(*id))
+            .cloned()
+            .collect::<Vec<_>>();
+        shown.extend(hidden);
+        self.terminal_order = shown;
+        self.update_entries(cx);
+        self.serialize(cx);
     }
 
     fn render_filter_input(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -8214,6 +8345,7 @@ impl WorkspaceSidebar for Sidebar {
                 SidebarView::ThreadList => SerializedSidebarView::ThreadList,
                 SidebarView::Archive(_) => SerializedSidebarView::History,
             },
+            terminal_order: self.terminal_order.clone(),
         };
         serde_json::to_string(&serialized).ok()
     }
@@ -8237,6 +8369,10 @@ impl WorkspaceSidebar for Sidebar {
                 cx.defer_in(window, |this, window, cx| {
                     this.show_archive(window, cx);
                 });
+            }
+            if !serialized.terminal_order.is_empty() {
+                self.terminal_order = serialized.terminal_order;
+                self.update_entries(cx);
             }
         }
         cx.notify();
