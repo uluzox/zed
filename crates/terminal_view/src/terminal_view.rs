@@ -1391,10 +1391,12 @@ impl TerminalView {
             return false;
         }
         let (handled, vi_mode_enabled) = self.terminal.update(cx, |term, cx| {
-            (
-                term.try_keystroke(keystroke, TerminalSettings::get_global(cx).option_as_meta),
-                term.vi_mode_enabled(),
-            )
+            let handled =
+                term.try_keystroke(keystroke, TerminalSettings::get_global(cx).option_as_meta);
+            if handled && keystroke.key == "escape" && !keystroke.modifiers.modified() {
+                term.note_escape_key(cx);
+            }
+            (handled, term.vi_mode_enabled())
         });
 
         if handled && vi_mode_enabled {

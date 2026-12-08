@@ -2463,6 +2463,16 @@ impl Terminal {
         }
     }
 
+    /// Claude Code runs no hook when Esc interrupts a turn, so a title it marked as working with
+    /// a leading 🔨 would keep that mark until the next prompt. Esc while 🔨 means the turn was
+    /// interrupted; the program's next title replaces this one anyway.
+    pub fn note_escape_key(&mut self, cx: &mut Context<Self>) {
+        if let Some(rest) = self.breadcrumb_text.strip_prefix("🔨") {
+            self.breadcrumb_text = format!("💤{rest}");
+            cx.emit(Event::BreadcrumbsChanged);
+        }
+    }
+
     pub fn try_modifiers_change(
         &mut self,
         modifiers: &Modifiers,
