@@ -8372,7 +8372,8 @@ impl WorkspaceSidebar for Sidebar {
             }
             if !serialized.terminal_order.is_empty() {
                 self.terminal_order = serialized.terminal_order;
-                self.update_entries(cx);
+                // Restoring runs while the multi workspace is being updated, which update_entries reads
+                cx.defer_in(window, |this, _window, cx| this.update_entries(cx));
             }
         }
         cx.notify();
