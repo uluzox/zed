@@ -6948,7 +6948,8 @@ impl Sidebar {
             .icon_pulsating(icon_pulsating)
             .worktrees(worktrees)
             .timestamp(timestamp)
-            .notified(terminal.has_notification)
+            // The bell that comes with ✋ would otherwise replace the pulsing hand with the dot
+            .notified(terminal.has_notification && !icon_pulsating)
             .highlight_positions(highlight_positions)
             .selected(is_active)
             .focused(is_focused)
